@@ -30,7 +30,9 @@ export function LaunchNotices({ settings, hasProgress }: { settings: UserSetting
 
   const standalone = isStandalone()
   const ios = isIos()
-  const showInstall = hasProgress && !standalone && (ios || canPromptInstall()) && !snoozed('sr-install-later') && !hidden.includes('install')
+  // Alleen op telefoon en tablet: op een computer is installeren zelden nodig en de kaart is daar vooral in de weg
+  const touch = matchMedia('(pointer: coarse)').matches
+  const showInstall = hasProgress && touch && !standalone && (ios || canPromptInstall()) && !snoozed('sr-install-later') && !hidden.includes('install')
   const lastBackup = settings.lastBackupAt ?? 0
   const age = Date.now() - settings.createdAt
   const backupDue = hasProgress && (lastBackup ? Date.now() - lastBackup > 30 * DAY : age > 3 * DAY)

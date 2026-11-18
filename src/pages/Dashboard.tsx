@@ -80,14 +80,17 @@ export function Dashboard() {
       {firstTime ? (
         <FirstTraining file={heroFile} variation={heroVar} />
       ) : (
-      <section className="card grid grid-cols-[minmax(0,1fr)] gap-y-5 p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_260px] lg:items-center lg:gap-x-7 lg:gap-y-0 lg:rounded-3xl lg:p-6">
+      <section className="card grid grid-cols-[minmax(0,1fr)] gap-y-5 p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_260px] lg:items-stretch lg:gap-x-7 lg:gap-y-0 lg:rounded-3xl lg:p-6">
         {/* Telefoon: tekst, bord, knoppen onder elkaar. Desktop (15a): links de dag, rechts het bord met de knop eronder */}
-        <div className="contents lg:flex lg:flex-col lg:gap-5">
+        {/* Desktop: kopje en uitleg bovenaan, 'Ga verder' onderaan op de hoogte van de startknop (geen lege ruimte erboven) */}
+        <div className="contents lg:flex lg:flex-col lg:justify-between lg:gap-5 lg:py-1">
         <div>
           <h1 className="text-4xl font-extrabold leading-none tracking-tight lg:hidden">{greeting()}</h1>
-          <p className="mt-2 text-base text-muted lg:mt-5 lg:text-[22px] lg:font-extrabold lg:leading-tight lg:tracking-[-0.02em] lg:text-ink">
+          <div className="hidden text-xs font-bold uppercase tracking-[0.06em] text-accent-ink lg:block">{t('Je dagtraining')}</div>
+          <p className="mt-2 text-base text-muted lg:mt-2 lg:text-[26px] lg:font-extrabold lg:leading-tight lg:tracking-[-0.02em] lg:text-ink">
             {todayAct?.dailyCompleted ? t('Dagtraining gedaan. Mooi werk.') : xp === 0 ? t('De dagtraining kiest je eerste variant.') : due > DAILY_REVIEWS ? t('Vandaag herhaal je {n} posities en leer je iets nieuws.', { n: DAILY_REVIEWS }) : due > 0 ? tn(due, '{n} positie om te herhalen.', '{n} posities om te herhalen.', { n: nf(due) }) : t('Tijd voor nieuwe zetten.')}
           </p>
+          <p className="mt-2 hidden max-w-md text-[15px] leading-snug text-muted lg:block">{t('Eerst herhaal je wat je bijna vergeet, daarna leer je nieuwe zetten. Ongeveer 10 minuten.')}</p>
         </div>
         <div className={`order-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-3 lg:order-none ${settings.lastRoute ? '' : 'lg:hidden'}`}>
           <Link to="/dagelijks" className="btn btn-primary min-h-13 px-6 text-base lg:hidden!"><Sun size={20} aria-hidden />{t('Start de dagtraining')}</Link>

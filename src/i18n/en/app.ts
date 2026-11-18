@@ -399,4 +399,6 @@ export const app: Record<string, string> = {
   'Dagtraining gedaan. Mooi werk.': 'Daily training done. Nice work.',
   'Een paar minuten, daarna ken je je eerste variant.': 'A few minutes, and then you know your first line.',
   'Vandaag herhaal je {n} posities en leer je iets nieuws.': 'Today you review {n} positions and learn something new.',
+  'Je dagtraining': 'Your daily training',
+  'Eerst herhaal je wat je bijna vergeet, daarna leer je nieuwe zetten. Ongeveer 10 minuten.': "First you review what you're about to forget, then you learn new moves. About 10 minutes.",
 }
