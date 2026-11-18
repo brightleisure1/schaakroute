@@ -271,6 +271,34 @@ function fitModel(games: Game[]) {
   log(`\nModel opgeslagen in ${DIR}/move-model.json (${(JSON.stringify(final).length / 1024).toFixed(0)} kB)`)
 }
 
+/** Regels naar het voorbeeld van WintrChess één voor één aanzetten en meten (alleen de vaste regels, zonder lerend model) */
+function ablate(games: Game[]) {
+  const M = REVIEW_MODEL as Record<string, number | boolean>
+  const base = { ...REVIEW_MODEL }
+  const configs: [string, Record<string, number>][] = [
+    ['nu', {}],
+    ['briljant: niet bij +7 of meer', { brilliantWinCapCp: 700 }],
+    ['briljant: meer hangend dan ervoor', { brilliantMoreHanging: 1 }],
+    ['briljant: geen doorzichtige val', { brilliantNoObviousTrap: 1 }],
+    ['briljant: alle drie', { brilliantWinCapCp: 700, brilliantMoreHanging: 1, brilliantNoObviousTrap: 1 }],
+    ['geweldig: geen vrij stuk slaan', { greatNoFreeCapture: 1 }],
+    ['gemist: 70-140% (WintrChess)', { missGivesBackMin: 0.7, missGivesBackMax: 1.4, missMinOpponentLoss: 10 }],
+    ['mat: verder van mat = uitstekend', { mateToMate: 1 }],
+    ['alles', { brilliantWinCapCp: 700, brilliantMoreHanging: 1, brilliantNoObviousTrap: 1, greatNoFreeCapture: 1, missGivesBackMin: 0.7, missGivesBackMax: 1.4, missMinOpponentLoss: 10, mateToMate: 1 }],
+  ]
+  log('\nRegels van WintrChess, gemeten op de vaste regels (zonder lerend model)')
+  log('  instelling                           zelfde   F1    briljant  geweldig  gemist')
+  for (const [name, cfg] of configs) {
+    Object.assign(REVIEW_MODEL, base)
+    for (const [k, v] of Object.entries(cfg)) M[k] = v
+    const sc = score(games, null)
+    const f = (k: string) => (sc.f1(k) ?? 0).toFixed(2)
+    const b = sc.per.brilliant
+    log(`  ${name.padEnd(36)} ${(sc.agreement * 100).toFixed(1)}%  ${sc.macro.toFixed(3)}  ${f('brilliant')} (${b.tp}/${b.tp + b.fn}, +${b.fp})  ${f('great')}     ${f('miss')}`)
+  }
+  Object.assign(REVIEW_MODEL, base)
+}
+
 it('zetbeoordeling trainen op Chess.com-reviews', async () => {
   if (!existsSync(DIR)) throw new Error(`Map ${DIR} bestaat niet`)
   mkdirSync(CACHE, { recursive: true })
@@ -305,6 +333,7 @@ it('zetbeoordeling trainen op Chess.com-reviews', async () => {
   log(report('Nu', before))
   log('\n' + diagnose(games))
   writeFileSync(join(DIR, 'examples.txt'), EXAMPLES.sort().join('\n'))
+  if (process.env.ABLATE === '1') { ablate(games); writeFileSync(join(DIR, 'fit-report.txt'), LOG.join('\n')); return }
   if (process.env.MODEL === '1') { fitModel(games); writeFileSync(join(DIR, 'fit-report.txt'), LOG.join('\n')); return }
   if (process.env.FIT === '0' || !games.length) { writeFileSync(join(DIR, 'fit-report.txt'), LOG.join('\n')); return }
 

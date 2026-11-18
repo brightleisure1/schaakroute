@@ -130,6 +130,18 @@ export const REVIEW_MODEL = {
    *  zodra die nog minstens losingMistakeCp kost, ook al verandert je winstkans nauwelijks; 0 = uit */
   losingCp: 300,
   losingMistakeCp: 200,
+  // Regels naar het voorbeeld van WintrChess (wintrcat, github.com/WintrCat/wintrchess-lib), zelf nagebouwd;
+  // standaard uit, aan alleen als ze op de Chess.com-reviews beter scoren (npm run fit:classifier, ABLATE=1)
+  /** Briljant niet als je na de zet al minstens zoveel centipawns voorstaat (0 = uit; WintrChess: 700) */
+  brilliantWinCapCp: 0,
+  /** Briljant alleen als er daarna méér materiaal te slaan staat dan ervoor (wegzetten uit een vork telt niet) */
+  brilliantMoreHanging: 0,
+  /** Geen briljant als elk slaan van het offer de slaander zelf iets kost of mat in 1 toestaat (te doorzichtig) */
+  brilliantNoObviousTrap: 0,
+  /** Geweldig niet als de zet een vrij (onverdedigd hangend) stuk slaat */
+  greatNoFreeCapture: 0,
+  /** Mat houden maar er verder van af raken is 'uitstekend', niet 'beste' */
+  mateToMate: 0,
   /** Het verschil met de op één na beste zet meten in expected points (1, rating-afhankelijk) of in winstkans (0) */
   greatEp: 1,
   /** Gemist: de tegenstander verloor minstens zoveel, en jij geeft daarvan tussen min en max keer terug */
@@ -250,6 +262,62 @@ export function sacrificedSquares(fenBefore: string, uci: string): string[] {
     before = new Set([...after].filter(sq => sq !== move.to))
   }
   return [...after].filter(sq => sq === move.to || !before.has(sq))
+}
+
+/** Waarde van de stukken op deze velden */
+function valueOn(c: Chess, squares: Iterable<string>): number {
+  let v = 0
+  for (const sq of squares) { const p = c.get(sq as Square); if (p) v += PIECE_VALUE[p.type] }
+  return v
+}
+
+/** Staat er na de zet meer van jouw materiaal te slaan dan ervoor? (idee WintrChess: wegzetten uit een vork is geen offer) */
+function moreHangingAfter(fenBefore: string, uci: string): boolean {
+  const c = new Chess(fenBefore)
+  let move
+  try { move = c.move(parseUci(uci)) } catch { return false }
+  const gained = move.captured ? PIECE_VALUE[move.captured] : 0
+  const afterV = valueOn(c, hangingSquares(c, move.color, gained))
+  let beforeV = 0
+  try {
+    const parts = fenBefore.split(' ')
+    parts[1] = parts[1] === 'w' ? 'b' : 'w'
+    parts[3] = '-'
+    const flipped = new Chess(parts.join(' '))
+    beforeV = valueOn(flipped, hangingSquares(flipped, move.color))
+  } catch { /* omgedraaide stelling ongeldig: dan telt alleen wat er na de zet hangt */ }
+  return afterV > beforeV
+}
+
+/**
+ * Is het offer doorzichtig? Elk slaan van elk geofferd stuk kost de slaander zelf minstens evenveel (min één pion),
+ * of laat mat in 1 toe (idee WintrChess). Dan is het een val die je direct ziet, geen briljante zet.
+ */
+function obviousTrap(fenBefore: string, uci: string, sacked: string[]): boolean {
+  const c = new Chess(fenBefore)
+  let move
+  try { move = c.move(parseUci(uci)) } catch { return false }
+  const me = move.color
+  const takers = c.moves({ verbose: true }).filter(m => sacked.includes(m.to) && m.captured)
+  if (!takers.length) return false
+  return takers.every(take => {
+    const sackValue = PIECE_VALUE[take.captured!] ?? 0
+    const after = new Chess(c.fen())
+    after.move(take)
+    if (after.moves({ verbose: true }).some(r => { const x = new Chess(after.fen()); x.move(r); return x.isCheckmate() })) return true
+    const theirs = hangingSquares(after, me === 'w' ? 'b' : 'w')
+    const minLoss = Math.max(2, sackValue - 1)
+    return [...theirs].some(sq => (PIECE_VALUE[after.get(sq as Square)?.type ?? 'p'] ?? 0) >= minLoss)
+  })
+}
+
+/** Slaat de zet een stuk dat vrij te pakken stond? (idee WintrChess: dan is het geen 'geweldige' zet) */
+function capturesFreePiece(fenBefore: string, uci: string): boolean {
+  const c = new Chess(fenBefore)
+  const to = uci.slice(2, 4)
+  const target = c.get(to as Square)
+  if (!target || target.color === c.turn()) return false
+  return hangingSquares(c, target.color).has(to)
 }
 
 // ---------------- Zetten beoordelen ----------------
@@ -394,12 +462,15 @@ export function classifyGame(san: string[], evals: PosEval[], bookPly = 0, opts:
       const matingSac = isBest && after.mate !== undefined && (side === 'white' ? after.mate > 0 : after.mate < 0)
       const withoutIt = second ?? forSide(wpBefore, side)
       const open = withoutIt < M.brilliantMaxWp || matingSac
-      const offered = epLoss < M.brilliantMaxLoss && !inCheck && !m.promotion && legal > 2 && moverWpAfter >= 50 && open ? sacrificedSquares(fen, uci) : []
+      const capped = M.brilliantWinCapCp > 0 && !matingSac && forSideCp(after, side) >= M.brilliantWinCapCp
+      let offered = epLoss < M.brilliantMaxLoss && !inCheck && !m.promotion && legal > 2 && moverWpAfter >= 50 && open && !capped ? sacrificedSquares(fen, uci) : []
+      if (offered.length && M.brilliantMoreHanging && !moreHangingAfter(fen, uci)) offered = []
+      if (offered.length && M.brilliantNoObviousTrap && !matingSac && obviousTrap(fen, uci, offered)) offered = []
       const accepted = !!after.best && offered.includes(after.best.slice(2, 4))
       const recapture = !!m.captured && !!prev && prev.uci.slice(2, 4) === m.to
       if (offered.length && (accepted || matingSac || !M.brilliantNeedsAccept)) cls = 'brilliant'
       // Geweldig: de enige goede zet, en hij straft een fout van de tegenstander af
-      else if (isBest && (M.greatRecapture || !recapture) && (M.greatInCheck || !inCheck) && second !== undefined && greatGap() >= M.greatGap && oppLoss >= M.greatMinOpponentLoss) cls = 'great'
+      else if (isBest && !(M.greatNoFreeCapture && m.captured && capturesFreePiece(fen, uci)) && (M.greatRecapture || !recapture) && (M.greatInCheck || !inCheck) && second !== undefined && greatGap() >= M.greatGap && oppLoss >= M.greatMinOpponentLoss) cls = 'great'
       else if (isBest || epLoss < M.bestMaxLoss) cls = 'best'
       // Gemist: de tegenstander gaf iets weg en jij geeft het (grotendeels) terug
       else if (epLoss >= 5 && oppLoss >= M.missMinOpponentLoss && epLoss >= oppLoss * M.missGivesBackMin && epLoss <= oppLoss * M.missGivesBackMax) cls = 'miss'
@@ -409,6 +480,11 @@ export function classifyGame(san: string[], evals: PosEval[], bookPly = 0, opts:
       // Blunder: kost veel én je staat daarna echt slecht; anders 'fout'
       else if (epLoss < 20 || moverWpAfter >= M.blunderMaxWinAfter) cls = 'mistake'
       else cls = 'blunder'
+      // Mat houden maar er verder van af raken: uitstekend, niet beste (idee WintrChess)
+      if (M.mateToMate && !isBest && cls === 'best' && before.mate !== undefined && after.mate !== undefined) {
+        const mine = (e: number) => (side === 'white' ? e : -e)
+        if (mine(before.mate) > 0 && mine(after.mate) > 0 && Math.abs(after.mate) >= Math.abs(before.mate)) cls = 'excellent'
+      }
       if (M.losingCp && !isBest && (cls === 'excellent' || cls === 'good' || cls === 'inaccuracy')) {
         const cpBefore = forSideCp(before, side)
         if (cpBefore <= -M.losingCp && cpBefore - forSideCp(after, side) >= M.losingMistakeCp) cls = 'mistake'
