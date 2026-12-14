@@ -7,6 +7,7 @@ import { OpeningPicker } from '../components/OpeningPicker'
 import { ThickProgress, useCloseTraining } from '../components/TrainingModeChrome'
 import { ErrorBox, Spinner, useSettings } from '../components/ui'
 import { IconField, Segmented } from '../components/Choice'
+import { cleanUsername } from '../lib/gameFetch'
 import { getLang, t, type Lang } from '../lib/i18n'
 
 // Teksten zijn Nederlandse sleutels; vertaald bij het tekenen met t()
@@ -61,7 +62,7 @@ export function Onboarding() {
 
   async function finish() {
     if (!openings.length) return
-    const user = gameUser.trim()
+    const user = cleanUsername(gameUser)
     // Kleur afleiden uit de gekozen openingen: alleen wit, alleen zwart, of allebei
     const chosenSides = new Set(openings.map(id => manifest!.families.find(f => f.id === id)?.side).filter(Boolean))
     const sides: UserSettings['sides'] = chosenSides.size === 1 ? (chosenSides.has('white') ? 'white' : 'black') : 'both'

@@ -253,4 +253,10 @@ export const analysis: Record<string, string> = {
   '{n} fout staat in Herhalen': '{n} mistake is in Review',
   '{n} fouten staan in Herhalen': '{n} mistakes are in Review',
   'Daar vind je de betere zet terug tot hij erin zit.': 'There you practice the better move until it sticks.',
+  // gameFetch.ts: partijen ophalen
+  '"{name}" is geen geldige gebruikersnaam op {source}. Vul alleen je naam in, zonder spaties.': '"{name}" is not a valid username on {source}. Enter just your name, without spaces.',
+  'Kon {source} niet bereiken. Controleer je internetverbinding en probeer het opnieuw.': "Couldn't reach {source}. Check your internet connection and try again.",
+  '"{name}" bestaat niet op {source}. Controleer de spelling, of kies {other} als je daar speelt.': '"{name}" does not exist on {source}. Check the spelling, or choose {other} if you play there.',
+  '{source} vraagt even te wachten. Probeer het over een minuut opnieuw.': '{source} asks us to wait a moment. Try again in a minute.',
+  '{source} gaf foutcode {code}. Probeer het later opnieuw.': '{source} returned error code {code}. Try again later.',
 }

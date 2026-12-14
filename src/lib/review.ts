@@ -3,6 +3,7 @@ import { START_FEN, parseUci } from './chess'
 import type { Side } from './types'
 import MOVE_MODEL_JSON from './move-model.json'
 import { t, tr } from './i18n'
+import { chesscomMonths, fetchGames, requireUsername, siteError } from './gameFetch'
 
 // Partij-analyse: haalt je laatste partijen op (Lichess of Chess.com, gratis openbare API's zonder sleutel),
 // laat Stockfish lokaal iedere stelling beoordelen en geeft iedere zet een oordeel, van briljant tot blunder.
@@ -615,7 +616,6 @@ export const ENGINE_NAME = 'Stockfish 19 (lite, NNUE)'
 
 // ---------------- Partijen ophalen ----------------
 
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 const LICHESS_ENDING: Record<string, string> = {
   mate: 'mat', resign: 'opgegeven', outoftime: 'tijd', timeout: 'tijd', stalemate: 'pat', draw: 'remise',
@@ -633,12 +633,11 @@ export function playerName(name: string): string {
   return sf ? t('Stockfish niveau {n}', { n: sf[1] }) : name
 }
 
-export async function fetchLichessRecent(username: string, max = 30): Promise<ReviewGame[]> {
+export async function fetchLichessRecent(input: string, max = 30): Promise<ReviewGame[]> {
+  const username = requireUsername(input, 'lichess')
   const url = `https://lichess.org/api/games/user/${encodeURIComponent(username)}?max=${max}&moves=true&opening=true&clocks=false&evals=false`
-  const res = await fetch(url, { headers: { Accept: 'application/x-ndjson' } })
-  if (res.status === 404) throw new Error(t('Lichess-gebruiker "{name}" niet gevonden', { name: username }))
-  if (res.status === 429) throw new Error(t('Lichess vraagt even te wachten. Probeer het over een minuut opnieuw.'))
-  if (!res.ok) throw new Error(t('Lichess gaf foutcode {code}', { code: res.status }))
+  const res = await fetchGames(url, 'lichess', { headers: { Accept: 'application/x-ndjson' } })
+  if (!res.ok) throw siteError(res, 'lichess', username)
   const text = await res.text()
   return text.split('\n').filter(l => l.trim()).map(l => lichessGame(JSON.parse(l), [username])).filter((g): g is ReviewGame => !!g)
 }
@@ -707,18 +706,13 @@ export function chesscomGame(g: ChesscomGame, username: string): ReviewGame | nu
 
 /** Zoekt een Chess.com-partij op ID in de archieven van een speler (hooguit de laatste 6 maanden) */
 export async function findChesscomGame(username: string, id: string): Promise<ReviewGame | null> {
-  const res = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(username.toLowerCase())}/games/archives`)
-  if (!res.ok) return null
-  const { archives } = (await res.json()) as { archives: string[] }
-  for (const url of archives.slice(-6).reverse()) {
-    const r = await fetch(url)
-    if (!r.ok) continue
-    const { games } = (await r.json()) as { games: ChesscomGame[] }
+  let found: ReviewGame | null = null
+  await chesscomMonths<ChesscomGame>(username, 6, games => {
     const g = games.find(g => g.url.split('/').pop() === id)
-    if (g) return chesscomGame(g, username)
-    await sleep(300)
-  }
-  return null
+    if (g) found = chesscomGame(g, username)
+    return !!g
+  })
+  return found
 }
 
 export type GameLink = { kind: 'lichess'; id: string } | { kind: 'chesscom'; type: 'live' | 'daily' | 'computer'; id: string }
@@ -765,30 +759,18 @@ export function gameFromPgn(pgn: string, myNames: string[]): ReviewGame {
   }
 }
 
-export async function fetchChesscomRecent(username: string, max = 30): Promise<ReviewGame[]> {
-  const u = encodeURIComponent(username.toLowerCase())
-  const res = await fetch(`https://api.chess.com/pub/player/${u}/games/archives`)
-  if (res.status === 404) throw new Error(t('Chess.com-gebruiker "{name}" niet gevonden', { name: username }))
-  if (!res.ok) throw new Error(t('Chess.com gaf foutcode {code}', { code: res.status }))
-  const { archives } = (await res.json()) as { archives: string[] }
+export async function fetchChesscomRecent(input: string, max = 30): Promise<ReviewGame[]> {
+  const username = requireUsername(input, 'chesscom')
   const out: ReviewGame[] = []
   // Van de laatste maand terug, tot er genoeg partijen zijn (hooguit drie maanden)
-  for (const url of archives.slice(-3).reverse()) {
-    let r = await fetch(url)
-    if (r.status === 429) {
-      await sleep(5000)
-      r = await fetch(url)
-    }
-    if (!r.ok) continue
-    const { games } = (await r.json()) as { games: ChesscomGame[] }
+  await chesscomMonths<ChesscomGame>(username, 3, games => {
     for (const g of [...games].sort((a, b) => b.end_time - a.end_time)) {
       if (out.length >= max) break
       const rg = chesscomGame(g, username)
       if (rg) out.push(rg)
     }
-    if (out.length >= max) break
-    await sleep(300)
-  }
+    return out.length >= max
+  })
   return out
 }
 

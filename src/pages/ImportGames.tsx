@@ -1,3 +1,4 @@
+import { cleanUsername } from '../lib/gameFetch'
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -34,15 +35,17 @@ export function ImportGames() {
 
   // Zonder eigen keuze: de bron waarvan we al een gebruikersnaam kennen
   const chosen: Source = source ?? (!settings?.lichessUser && settings?.chesscomUser ? 'chesscom' : 'lichess')
-  const lichessName = (lichess ?? settings?.lichessUser ?? '').trim()
-  const chesscomName = (chesscom ?? settings?.chesscomUser ?? '').trim()
+  const lichessName = cleanUsername(lichess ?? settings?.lichessUser ?? '')
+  const chesscomName = cleanUsername(chesscom ?? settings?.chesscomUser ?? '')
   const ready = chosen === 'lichess' ? !!lichessName : chosen === 'chesscom' ? !!chesscomName : !!pgnFile
 
-  async function run(label: string, fn: () => Promise<ImportedGame[]>) {
+  async function run(label: string, fn: () => Promise<ImportedGame[]>, name?: { lichessUser: string } | { chesscomUser: string }) {
     setBusy(label); setErr(null); setMsg(null)
     try {
       const g = await fn()
       await saveGames(g)
+      // Pas bewaren als de naam echt bestaat: een tikfout bleef anders staan en ging daarna steeds opnieuw mis
+      if (name) await saveSettings(name)
       setMsg(t('{n} partijen geïmporteerd.', { n: g.length }))
     } catch (e) {
       setErr((e as Error).message)
@@ -55,11 +58,9 @@ export function ImportGames() {
     e.preventDefault()
     if (busy || !ready) return
     if (chosen === 'lichess') {
-      saveSettings({ lichessUser: lichessName })
-      run('lichess', () => fetchLichessGames(lichessName, 300, n => setBusy(t('Lichess: {n} partijen…', { n }))))
+      run('lichess', () => fetchLichessGames(lichessName, 300, n => setBusy(t('Lichess: {n} partijen…', { n }))), { lichessUser: lichessName })
     } else if (chosen === 'chesscom') {
-      saveSettings({ chesscomUser: chesscomName })
-      run('chesscom', () => fetchChesscomGames(chesscomName, 3, n => setBusy(t('Chess.com: {n} partijen…', { n }))))
+      run('chesscom', () => fetchChesscomGames(chesscomName, 3, n => setBusy(t('Chess.com: {n} partijen…', { n }))), { chesscomUser: chesscomName })
     } else if (pgnFile) {
       const file = pgnFile
       run('pgn', async () => gamesFromPgnFile(await file.text(), pgnUser))

@@ -3,24 +3,18 @@ import { db, type ImportedGame, type RepertoireMove } from './db'
 import { START_FEN, epdOf, uciOf, parseUci } from './chess'
 import { positionIndex } from './data'
 import { splitGames } from './pgn'
-import { t } from './i18n'
+import { chesscomMonths, fetchGames, requireUsername, siteError } from './gameFetch'
 import type { FamilyFile, Side, StatsFile } from './types'
 
 // Import van eigen partijen via de officiële gratis API's van Lichess en Chess.com (geen sleutel nodig),
 // of via een eigen PGN-bestand. Verzoeken gaan één voor één om de rate limits te respecteren.
 
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
-
-export async function fetchLichessGames(username: string, max = 200, onProgress?: (n: number) => void): Promise<ImportedGame[]> {
+export async function fetchLichessGames(input: string, max = 200, onProgress?: (n: number) => void): Promise<ImportedGame[]> {
+  const username = requireUsername(input, 'lichess')
   const url = `https://lichess.org/api/games/user/${encodeURIComponent(username)}?max=${max}&moves=true&opening=true&clocks=false&evals=false&perfType=bullet,blitz,rapid,classical`
-  let res = await fetch(url, { headers: { Accept: 'application/x-ndjson' } })
-  if (res.status === 429) {
-    // Lichess: bij 429 een volle minuut wachten
-    await sleep(60_000)
-    res = await fetch(url, { headers: { Accept: 'application/x-ndjson' } })
-  }
-  if (res.status === 404) throw new Error(t('Lichess-gebruiker "{name}" niet gevonden', { name: username }))
-  if (!res.ok || !res.body) throw new Error(t('Lichess gaf foutcode {code}', { code: res.status }))
+  // Lichess: bij 429 een volle minuut wachten
+  const res = await fetchGames(url, 'lichess', { headers: { Accept: 'application/x-ndjson' } }, undefined, 60_000)
+  if (!res.ok || !res.body) throw siteError(res, 'lichess', username)
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buf = ''
@@ -49,22 +43,12 @@ export async function fetchLichessGames(username: string, max = 200, onProgress?
   return out
 }
 
-export async function fetchChesscomGames(username: string, months = 3, onProgress?: (n: number) => void): Promise<ImportedGame[]> {
-  const u = encodeURIComponent(username.toLowerCase())
-  const res = await fetch(`https://api.chess.com/pub/player/${u}/games/archives`)
-  if (res.status === 404) throw new Error(t('Chess.com-gebruiker "{name}" niet gevonden', { name: username }))
-  if (!res.ok) throw new Error(t('Chess.com gaf foutcode {code}', { code: res.status }))
-  const { archives } = (await res.json()) as { archives: string[] }
+interface ChesscomMonthGame { url: string; pgn?: string; rules: string; end_time: number; white: { username: string; result: string }; black: { username: string; result: string } }
+
+export async function fetchChesscomGames(input: string, months = 3, onProgress?: (n: number) => void): Promise<ImportedGame[]> {
+  const username = requireUsername(input, 'chesscom')
   const out: ImportedGame[] = []
-  for (const url of archives.slice(-months).reverse()) {
-    // Chess.com: verzoeken serieel doen; bij 429 even wachten
-    let r = await fetch(url)
-    if (r.status === 429) {
-      await sleep(5000)
-      r = await fetch(url)
-    }
-    if (!r.ok) continue
-    const { games } = (await r.json()) as { games: { url: string; pgn?: string; rules: string; end_time: number; white: { username: string; result: string }; black: { username: string; result: string } }[] }
+  await chesscomMonths<ChesscomMonthGame>(username, months, games => {
     for (const g of games) {
       if (g.rules !== 'chess' || !g.pgn) continue
       const color: Side = g.white.username.toLowerCase() === username.toLowerCase() ? 'white' : 'black'
@@ -76,8 +60,7 @@ export async function fetchChesscomGames(username: string, months = 3, onProgres
       out.push({ id: 'cc:' + g.url, source: 'chesscom', username, color, result, playedAt: g.end_time * 1000, san: san.slice(0, 40), url: g.url })
     }
     onProgress?.(out.length)
-    await sleep(300)
-  }
+  })
   return out
 }
 

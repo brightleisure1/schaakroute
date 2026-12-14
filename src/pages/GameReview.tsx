@@ -12,6 +12,7 @@ import {
   type Highlight, type HighlightKind, type MoveClass, type PosEval, type ReviewGame, type ReviewedMove,
 } from '../lib/review'
 import { Board, MiniBoard } from '../components/Board'
+import { cleanUsername, preferredSite, type GameSite } from '../lib/gameFetch'
 import { AUTO_REVIEW_CLASSES, mistakeItems, saveMistakeCards, type MistakeItem } from '../lib/mistakes'
 import { MoveClassIcon } from '../components/MoveClassIcon'
 import { renderShareImage, SHARE_TITLE } from '../components/ShareImage'
@@ -50,11 +51,13 @@ function outcome(g: ReviewGame): 'win' | 'loss' | 'draw' | 'open' {
   return (g.result === '1-0') === (g.myColor === 'white') ? 'win' : 'loss'
 }
 
-function readSource(): 'lichess' | 'chesscom' {
+/** De site die je hier het laatst koos, of null als je nog niets koos */
+function readSource(): GameSite | null {
   try {
-    return localStorage.getItem(SOURCE_KEY) === 'chesscom' ? 'chesscom' : 'lichess'
+    const v = localStorage.getItem(SOURCE_KEY)
+    return v === 'chesscom' || v === 'lichess' ? v : null
   } catch {
-    return 'lichess'
+    return null
   }
 }
 
@@ -63,7 +66,10 @@ function readSource(): 'lichess' | 'chesscom' {
 export function GameReviewList() {
   const settings = useSettings()
   const navigate = useNavigate()
-  const [source, setSource] = useState<'lichess' | 'chesscom'>(readSource)
+  // Zonder keuze op dit scherm: de site waarvan we je naam weten (anders opende hij na de onboarding op de verkeerde)
+  const [picked, setPicked] = useState<GameSite | null>(null)
+  const [lastSource] = useState(readSource)
+  const source = picked ?? preferredSite(lastSource, { lichess: settings?.lichessUser, chesscom: settings?.chesscomUser })
   const [name, setName] = useState<string | null>(null)
   const [games, setGames] = useState<ReviewGame[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -83,7 +89,7 @@ export function GameReviewList() {
   const savedById = useMemo(() => new Map(saved.map(r => [r.id, r])), [saved])
 
   const stored = source === 'lichess' ? settings?.lichessUser : settings?.chesscomUser
-  const username = (name ?? stored ?? '').trim()
+  const username = cleanUsername(name ?? stored ?? '')
   const known = !!stored && name === null && !editing
 
   // Alleen het antwoord op het laatste verzoek telt (bij wisselen van tabblad loopt een ouder verzoek soms nog)
@@ -91,7 +97,7 @@ export function GameReviewList() {
 
   function pickSource(s: 'lichess' | 'chesscom') {
     request.current++
-    setSource(s); setName(null); setEditing(false); setGames(null); setErr(null); setBusy(false)
+    setPicked(s); setName(null); setEditing(false); setGames(null); setErr(null); setBusy(false)
     try { localStorage.setItem(SOURCE_KEY, s) } catch { /* geen opslag */ }
   }
 
@@ -107,7 +113,7 @@ export function GameReviewList() {
       await saveSettings(source === 'lichess' ? { lichessUser: username } : { chesscomUser: username })
     } catch (e) {
       if (ticket !== request.current) return
-      setErr(e instanceof TypeError ? t('Kon {source} niet bereiken. Controleer je internetverbinding.', { source: SOURCE_NAME[source] }) : (e as Error).message)
+      setErr((e as Error).message)
     } finally {
       if (ticket === request.current) setBusy(false)
     }
