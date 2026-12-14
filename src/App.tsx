@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
-import { BookMarked, ChartColumn, ChessKnight, ChevronRight, Download, Flame, MessageSquare, Microscope, GitBranch, House, Ellipsis, Repeat, Settings as SettingsIcon, Sun, Swords, TrendingUp, X, type LucideIcon } from 'lucide-react'
+import { BookMarked, ChartColumn, ClipboardList, ChessKnight, ChevronRight, Download, Flame, MessageSquare, Microscope, GitBranch, House, Ellipsis, Repeat, Settings as SettingsIcon, Sun, Swords, TrendingUp, X, type LucideIcon } from 'lucide-react'
 import { deviceLang, setLang, t, tn, type Lang } from './lib/i18n'
 import { feedbackHref } from './lib/feedback'
 import { useDueCount } from './lib/hooks'
@@ -35,6 +35,7 @@ const SharedGameView = lazy(() => import('./pages/GameReview').then(m => ({ defa
 const MistakeTrainerView = lazy(() => import('./pages/GameReview').then(m => ({ default: m.MistakeTrainerView })))
 const ReviewReplayView = lazy(() => import('./pages/GameReview').then(m => ({ default: m.ReviewReplayView })))
 const GameReviewView = lazy(() => import('./pages/GameReview').then(m => ({ default: m.GameReviewView })))
+const Report = lazy(() => import('./pages/Report').then(m => ({ default: m.Report })))
 const Settings = lazy(() => import('./pages/Settings').then(m => ({ default: m.Settings })))
 const Sources = lazy(() => import('./pages/Sources').then(m => ({ default: m.Sources })))
 const Privacy = lazy(() => import('./pages/Privacy').then(m => ({ default: m.Privacy })))
@@ -58,6 +59,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       { to: '/advantage', label: 'Op jouw niveau', icon: TrendingUp, desc: 'Wat scoort het best', tone: 'info', color: 'var(--info)' },
       { to: '/repertoire', label: 'Repertoire', icon: BookMarked, desc: 'Je eigen openingen', tone: 'accent', color: 'var(--accent)' },
       { to: '/analyse', label: 'Partij-analyse', short: 'Analyse', icon: Microscope, mobile: true, color: 'var(--teal)', desc: 'Je partijen zet voor zet laten beoordelen' },
+      { to: '/rapport', label: 'Foutenrapport', icon: ClipboardList, desc: 'Je fouten uit al je partijen', tone: 'danger', color: 'var(--danger)' },
       { to: '/import', label: 'Mijn partijen', icon: Download, desc: 'Lichess of Chess.com' },
     ],
   },
@@ -293,6 +295,7 @@ function Shell() {
               <Route path="/analyse/:id/fouten" element={<MistakeTrainerView />} />
               <Route path="/analyse/:id/naspelen" element={<ReviewReplayView />} />
               <Route path="/delen/:code" element={<SharedGameView />} />
+              <Route path="/rapport" element={<Report />} />
               <Route path="/instellingen" element={<Settings />} />
               <Route path="/bronnen" element={<Sources />} />
               <Route path="/privacy" element={<Privacy />} />
